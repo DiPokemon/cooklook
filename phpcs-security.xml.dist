@@ -19,6 +19,11 @@
 	<file>recipe_importer.php</file>
 	<file>filters-handler.php</file>
 	<file>search-ajax-handler.php</file>
+	<file>functions-parts/search_moderation_function.php</file>
+	<file>inc/search-query-groups.php</file>
+	<file>search-moderation-template.php</file>
+	<file>template-parts/ajax-search-result-item.php</file>
+	<file>template-parts/modal-search.php</file>
 	<file>functions-parts/recipe_rating.php</file>
 	<file>functions-parts/favorite_recipes.php</file>
 	<file>page-account.php</file>

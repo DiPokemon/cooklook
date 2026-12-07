@@ -91,3 +91,26 @@ foreach ( array( false, true ) as $pretty ) {
 	}
 }
 echo "PASS: WordPress pagination preserves plain/pretty URLs, trailing slash settings, index.php, subdirectories, Cyrillic and filters.\n";
+
+require dirname( __DIR__ ) . '/search-ajax-handler.php';
+function home_url( $path ) { return 'https://example.test/subsite' . $path; }
+function locate_template() { return ''; }
+function current_theme_supports() { return true; }
+function esc_attr_x( $text ) { return esc_attr( $text ); }
+function esc_attr_e( $text ) { echo esc_attr( $text ); }
+function esc_html_e( $text ) { echo esc_html( $text ); }
+function get_popular_searches() { return array( (object) array( 'query' => $GLOBALS['popular_search_fixture'] ) ); }
+$GLOBALS['popular_search_fixture'] = 'Творожная запеканка с ромом и лимонной цедрой + сыр & 10% #1';
+$standard_form = get_search_form( array( 'echo' => false ) );
+ob_start(); require dirname( __DIR__ ) . '/template-parts/modal-search.php'; $modal = ob_get_clean();
+$dom = new DOMDocument(); @$dom->loadHTML( '<?xml encoding="utf-8" ?>' . $standard_form . $modal );
+$xpath = new DOMXPath( $dom );
+if ( 2 !== $xpath->query( '//form/input[@name="cooklook_search_submit" and @value="1"]' )->length ) {
+	throw new RuntimeException( 'The standard and modal search forms must each identify a submitted search.' );
+}
+$link = $xpath->query( '//a[@class="popular_search_item"]' )->item( 0 );
+parse_str( parse_url( $link->getAttribute( 'href' ), PHP_URL_QUERY ), $query_args );
+if ( $query_args !== array( 's' => $GLOBALS['popular_search_fixture'], 'cooklook_search_submit' => '1' ) ) {
+	throw new RuntimeException( 'Popular search URL did not preserve the exact phrase through HTML and URL decoding.' );
+}
+echo "PASS: standard and modal search forms, and popular search URLs with Cyrillic, +, &, % and #.\n";

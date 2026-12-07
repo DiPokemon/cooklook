@@ -239,5 +239,6 @@ test_case( 'Pending comments are not presented as published and cookie consent i
 	expect( $response->data['approved'] && strpos( $response->data['url'], '#comment-5' ) !== false, 'Approved reply link missing' );
 	expect( $GLOBALS['test_actions']['set_comment_cookies'][2] === true, 'Consent ignored' );
 } );
+require __DIR__ . '/search-moderation.php';
 echo $GLOBALS['test_passed'] . " passed, " . $GLOBALS['test_failed'] . " failed.\n";
 exit( $GLOBALS['test_failed'] ? 1 : 0 );

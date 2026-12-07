@@ -149,10 +149,10 @@ function cooklook_ajax_recipe_id() {
 }
 
 /** Serialize updates without changing the production table or metadata layout. */
-function cooklook_with_lock( $resource, $callback ) {
+function cooklook_with_lock( $resource, $callback, $wait_seconds = 0 ) {
 	global $wpdb;
 	$name = 'cooklook_' . md5( $wpdb->prefix . ':' . $resource );
-	if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 0)', $name ) ) ) {
+	if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $name, $wait_seconds ) ) ) {
 		return new WP_Error( 'busy', __( 'Запрос уже обрабатывается. Повторите попытку.', 'cooklook' ) );
 	}
 	try {
