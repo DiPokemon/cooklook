@@ -36,6 +36,21 @@ jQuery(function ($) {
 		$('#save-steps, #skip-recipe').prop('disabled', value || !loaded);
 	}
 	function failure(xhr, fallback) { message.text(xhr.responseJSON && xhr.responseJSON.data || fallback); }
+
+	function originalRecipeUrl(url) {
+		// Filter the query in place so recipe parameters keep their original encoding and order.
+		return url.replace(/^([^?#]*)\?([^#]*)/, function (match, path, query) {
+			var parameters = query.split('&').filter(function (parameter) {
+				var entry = new URLSearchParams(parameter).entries().next().value;
+				if (!entry) return true;
+				var name = entry[0], value = entry[1];
+				if (/^utm_/i.test(name) || /^(gclid|yclid|fbclid|_gl)$/i.test(name)) return false;
+				return !(/^(ref|referer|referrer|source|from)$/i.test(name) && /cook-?look/i.test(value));
+			});
+			return path + (parameters.length ? '?' + parameters.join('&') : '');
+		});
+	}
+
 	function load() {
 		if (busy) return;
 		message.text('Загрузка черновика…');
@@ -78,7 +93,14 @@ jQuery(function ($) {
 				[['recipe_time', 'Время приготовления', recipe.time], ['recipe_prep', 'Время подготовки', recipe.prep]].forEach(function (field) {
 					$('#recipe_time').append($('<label>').text(field[1] + ' (мин.) ').append($('<input>', { type: 'number', name: field[0], min: 0, max: 525600, required: true }).val(field[2])));
 				});
-				if (recipe.url) $('#recipe_time').append($('<a>', { href: recipe.url, target: '_blank', rel: 'noopener noreferrer' }).text('Оригинальный рецепт'));
+				if (recipe.url) {
+					$('#recipe_time').append($('<a>', {
+						href: originalRecipeUrl(recipe.url),
+						target: '_blank',
+						rel: 'noopener noreferrer',
+						referrerpolicy: 'no-referrer'
+					}).text('Оригинальный рецепт'));
+				}
 			}).fail(function (xhr) {
 				failure(xhr, 'Не удалось загрузить черновик.');
 				if (xhr.status !== 401 && xhr.status !== 403) retryAction.prop('hidden', false);

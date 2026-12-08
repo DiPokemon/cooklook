@@ -122,6 +122,7 @@ function openManager(storage = new Map(), { drafts = 10, published = 21, lastPub
 	jQuery('#manager-publication, #manager-retry-action, #manager-restart-action').prop('hidden', true);
 	runInNewContext(script, {
 		window: { location, sessionStorage },
+		URLSearchParams,
 		jQuery,
 		cooklookManager: { ajax_url: ajaxUrl, nonce: 'test-nonce', user_id: 7, last_publication: lastPublication }
 	});
@@ -154,6 +155,27 @@ function draft(ID, title) {
 			original_steps: ['Bake.'], steps: ['Bake.'], ingredients: ['Flour 300 g'], time: 30, prep: 5
 		}
 	};
+}
+
+function checkOriginalRecipeLink() {
+	const base = 'https://recipes.example/dish';
+	for (const [saved, expected] of [
+		['?tag=a%20b&UTM_Source=cooklook&tag=c%2Fd&utm_medium=referral&from=https%3A%2F%2Fcook-look.ru&ref=42#steps', '?tag=a%20b&tag=c%2Fd&ref=42#steps'],
+		['?%75tm_source=cooklook&utm_source=cooklook&yclid=123&_gl=abc#step-2', '#step-2'],
+		['?ref=cooklook', ''],
+		['?recipe=42#steps', '?recipe=42#steps'],
+		['#steps?from=2', '#steps?from=2']
+	]) {
+		const page = openManager();
+		const recipe = draft(42, 'Хлеб');
+		recipe.data.url = base + saved;
+		page.chooseDraft(0).succeed(recipe);
+		const link = page.node('#recipe_time').child('a');
+		assert.equal(link.attr('href'), base + expected);
+		assert.equal(link.attr('referrerpolicy'), 'no-referrer');
+		assert.ok(link.attr('rel').split(/\s+/).includes('noreferrer'));
+		assert.equal(link.attr('target'), '_blank');
+	}
 }
 
 function checkSkipAndResume() {
@@ -250,6 +272,7 @@ function checkTerminalStates() {
 	forbidden.checkIdle();
 }
 
+checkOriginalRecipeLink();
 checkSkipAndResume();
 checkPublicationAndResume();
 checkServerPublicationReceipt();
