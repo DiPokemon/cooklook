@@ -152,17 +152,27 @@ function cooklook_ajax_recipe_id() {
 	return $post_id;
 }
 
-/** Serialize updates without changing the production table or metadata layout. */
-function cooklook_with_lock( $resource, $callback, $wait_seconds = 0 ) {
+function cooklook_acquire_lock( $resource, $wait_seconds = 0 ) {
 	global $wpdb;
 	$name = 'cooklook_' . md5( $wpdb->prefix . ':' . $resource );
-	if ( '1' !== (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $name, $wait_seconds ) ) ) {
+	return '1' === (string) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, %d)', $name, $wait_seconds ) ) ? $name : false;
+}
+
+function cooklook_release_lock( $name ) {
+	global $wpdb;
+	$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $name ) );
+}
+
+/** Serialize updates without changing the production table or metadata layout. */
+function cooklook_with_lock( $resource, $callback, $wait_seconds = 0 ) {
+	$name = cooklook_acquire_lock( $resource, $wait_seconds );
+	if ( false === $name ) {
 		return new WP_Error( 'busy', __( 'Запрос уже обрабатывается. Повторите попытку.', 'cooklook' ) );
 	}
 	try {
 		return call_user_func( $callback );
 	} finally {
-		$wpdb->get_var( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $name ) );
+		cooklook_release_lock( $name );
 	}
 }
 

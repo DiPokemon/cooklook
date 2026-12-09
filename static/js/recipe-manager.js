@@ -2,11 +2,14 @@ jQuery(function ($) {
 	var form = $('#editable-steps-form'), message = $('#manager-message');
 	var publication = $('#manager-publication');
 	var retryAction = $('#manager-retry-action'), restartAction = $('#manager-restart-action');
+	var queueSelect = $('#manager-queue'), reasonInput = $('#manager-conflict-reason');
 	var scope = window.location.pathname + ':' + cooklookManager.user_id;
 	var publicationKey = 'cooklook-manager-publication:' + scope;
 	var cursorKey = 'cooklook-manager-after-id:' + scope;
+	var queueKey = 'cooklook-manager-queue:' + scope;
 	var hasServerPublication = typeof cooklookManager.last_publication === 'string';
-	var busy = false, loaded = false, afterId = 0;
+	var positions = { drafts: 0, conflicts: 0 }, queue = 'drafts', conflictReason = '';
+	var busy = false, loaded = false, editedSteps = false;
 
 	function showPublication(receipt) {
 		publication.text(receipt).prop('hidden', !receipt);
@@ -15,16 +18,26 @@ jQuery(function ($) {
 	if (hasServerPublication) showPublication(cooklookManager.last_publication);
 	try {
 		if (!hasServerPublication) showPublication(window.sessionStorage.getItem(publicationKey) || '');
-		var storedAfterId = Number(window.sessionStorage.getItem(cursorKey));
-		if (Number.isSafeInteger(storedAfterId) && storedAfterId > 0) afterId = storedAfterId;
+		if (window.sessionStorage.getItem(queueKey) === 'conflicts') queue = 'conflicts';
+		Object.keys(positions).forEach(function (name) {
+			var cursor = Number(window.sessionStorage.getItem(positionKey(name)));
+			if (Number.isSafeInteger(cursor) && cursor > 0) positions[name] = cursor;
+		});
 	} catch (error) {
 		// The current tab can still work when session storage is unavailable.
 	}
 
-	function rememberPosition(recipeId) {
-		afterId = Number(recipeId);
+	queueSelect.val(queue);
+
+	function positionKey(name) {
+		return name === 'drafts' ? cursorKey : cursorKey + ':conflicts';
+	}
+
+	function rememberPosition(recipeId, name) {
+		name = name || queue;
+		positions[name] = Number(recipeId);
 		try {
-			window.sessionStorage.setItem(cursorKey, String(afterId));
+			window.sessionStorage.setItem(positionKey(name), String(positions[name]));
 		} catch (error) {
 			// The position remains available until this page is reloaded.
 		}
@@ -32,10 +45,24 @@ jQuery(function ($) {
 
 	function setBusy(value) {
 		busy = value;
-		form.find('button').prop('disabled', value);
-		$('#save-steps, #skip-recipe').prop('disabled', value || !loaded);
+		queueSelect.prop('disabled', value);
+		$('#retry-recipe, #restart-recipe-pass').prop('disabled', value);
+		$('#skip-recipe').prop('disabled', value || !loaded);
+		$('#manager-flag').prop('disabled', value || !loaded || queue === 'conflicts');
+		$('#save-steps').prop('disabled', value || !loaded || queue === 'conflicts' || !!reasonInput.val().trim());
+		$('#manager-resolve').prop('disabled', value || !loaded || queue !== 'conflicts');
+		reasonInput.prop('readOnly', value);
+		$('#steps-table-body textarea, #recipe_time input').prop('readOnly', value || queue === 'conflicts');
+		$('#manager-publish-action').prop('hidden', queue === 'conflicts');
+		$('#manager-flag-fields, #manager-flag-action').prop('hidden', !loaded || queue === 'conflicts');
+		$('#manager-resolve-action, #manager-reason-display').prop('hidden', !loaded || queue !== 'conflicts');
 	}
-	function failure(xhr, fallback) { message.text(xhr.responseJSON && xhr.responseJSON.data || fallback); }
+	function errorText(data, fallback) { return typeof data === 'string' ? data : data && data.message || fallback; }
+	function failure(xhr, fallback) { message.text(errorText(xhr.responseJSON && xhr.responseJSON.data, fallback)); }
+	function canLeave(keepReason) {
+		if (!keepReason && reasonInput.val().trim()) return window.confirm('Перейти дальше без сохранения причины и правок рецепта?');
+		return !editedSteps || window.confirm('Перейти дальше без сохранения изменений шагов и времени?');
+	}
 
 	function originalRecipeUrl(url) {
 		// Filter the query in place so recipe parameters keep their original encoding and order.
@@ -57,11 +84,15 @@ jQuery(function ($) {
 		retryAction.prop('hidden', true);
 		restartAction.prop('hidden', true);
 		loaded = false;
+		editedSteps = false;
+		conflictReason = '';
+		reasonInput.val('');
+		$('#manager-reason-display').empty();
 		$('#current-recipe-id').val('');
 		$('#recipe-title, #recipe-ingredients, #steps-table-body, #recipe_time').empty();
 		$('#recipe-image').prop('hidden', true);
 		setBusy(true);
-		$.post(cooklookManager.ajax_url, { action: 'get_random_draft_recipe', nonce: cooklookManager.nonce, after_id: afterId }, null, 'json')
+		$.post(cooklookManager.ajax_url, { action: 'get_random_draft_recipe', nonce: cooklookManager.nonce, after_id: positions[queue], queue: queue }, null, 'json')
 			.done(function (response) {
 				if (response && response.success === false) { message.text(response.data); return; }
 				var recipe = response && response.success === true && response.data;
@@ -70,12 +101,16 @@ jQuery(function ($) {
 					restartAction.prop('hidden', false);
 					return;
 				}
-				if (!recipe || !(Number(recipe.ID) > afterId)) {
+				if (!recipe || !(Number(recipe.ID) > positions[queue])) {
 					message.text('Не удалось подтвердить загрузку следующего черновика.');
 					retryAction.prop('hidden', false);
 					return;
 				}
 				loaded = true;
+				conflictReason = recipe.conflict_reason || '';
+				if (queue === 'conflicts') {
+					$('#manager-reason-display').text(conflictReason ? 'Причина: ' + conflictReason : 'Причина не указана.');
+				}
 				message.empty();
 				$('#current-recipe-id').val(recipe.ID);
 				$('#recipe-title')
@@ -87,11 +122,11 @@ jQuery(function ($) {
 				for (var index = 0; index < count; index++) {
 					var row = $('<tr>');
 					$('<td>').text(recipe.original_steps[index] || '').appendTo(row);
-					$('<td>').append($('<textarea>', { name: 'steps_texts[]', rows: 5, required: true, 'aria-label': 'Шаг ' + (index + 1) }).val(recipe.steps[index] || '')).appendTo(row);
+					$('<td>').append($('<textarea>', { name: 'steps_texts[]', rows: 5, required: true, 'aria-label': 'Шаг ' + (index + 1) }).val(recipe.steps[index] || '').prop('readOnly', queue === 'conflicts')).appendTo(row);
 					$('#steps-table-body').append(row);
 				}
 				[['recipe_time', 'Время приготовления', recipe.time], ['recipe_prep', 'Время подготовки', recipe.prep]].forEach(function (field) {
-					$('#recipe_time').append($('<label>').text(field[1] + ' (мин.) ').append($('<input>', { type: 'number', name: field[0], min: 0, max: 525600, required: true }).val(field[2])));
+					$('#recipe_time').append($('<label>').text(field[1] + ' (мин.) ').append($('<input>', { type: 'number', name: field[0], min: 0, max: 525600, required: true }).val(field[2]).prop('readOnly', queue === 'conflicts')));
 				});
 				if (recipe.url) {
 					$('#recipe_time').append($('<a>', {
@@ -106,22 +141,66 @@ jQuery(function ($) {
 				if (xhr.status !== 401 && xhr.status !== 403) retryAction.prop('hidden', false);
 			}).always(function () { setBusy(false); });
 	}
+	form.on('input', function (event) {
+		if (loaded && event.target.name) editedSteps = true;
+	});
+	reasonInput.on('input', function () { setBusy(busy); });
+
+	queueSelect.on('change', function () {
+		var next = queueSelect.val();
+		if (busy || (next !== 'drafts' && next !== 'conflicts') || !canLeave()) { queueSelect.val(queue); return; }
+		queue = next;
+		try { window.sessionStorage.setItem(queueKey, queue); } catch (error) { /* The tab still keeps its queue. */ }
+		load();
+	});
+
+	function movedRecipe(recipeId, result) {
+		var destination = queue === 'conflicts' ? 'drafts' : 'conflicts';
+		if (Number(recipeId) <= positions[destination]) rememberPosition(0, destination);
+		rememberPosition(recipeId);
+		$('#manager-review-result').text(result + ' ID ' + recipeId + ' — ' + $('#recipe-title a').text()).prop('hidden', false);
+	}
+
+	function changeConflict(decision) {
+		if (busy || !loaded || (decision === 'resolve') !== (queue === 'conflicts') || !canLeave(decision === 'flag')) return;
+		var recipeId = $('#current-recipe-id').val();
+		var data = { action: 'set_recipe_conflict', nonce: cooklookManager.nonce, recipe_id: recipeId, decision: decision };
+		if (decision === 'flag') data.reason = reasonInput.val();
+		else data.expected_reason = conflictReason;
+		setBusy(true);
+		var moved = false;
+		$.post(cooklookManager.ajax_url, data, null, 'json').done(function (response) {
+			if (!response || !response.success) { message.text(errorText(response && response.data, 'Не удалось сохранить отметку.')); return; }
+			movedRecipe(recipeId, response.data);
+			moved = true;
+		}).fail(function (xhr) {
+			failure(xhr, 'Не удалось подтвердить изменение отметки.');
+		}).always(function () { setBusy(false); if (moved) load(); });
+	}
+	$('#manager-flag').on('click', function () { changeConflict('flag'); });
+	$('#manager-resolve').on('click', function () { changeConflict('resolve'); });
+
 	form.on('submit', function (event) {
 		event.preventDefault();
-		if (busy || !loaded || !this.reportValidity()) return;
+		if (busy || !loaded || queue === 'conflicts' || reasonInput.val().trim() || !this.reportValidity()) return;
 		var recipeId = $('#current-recipe-id').val();
 		var recipeTitle = $('#recipe-title a').text();
 		var data = form.serializeArray();
 		data.push({ name: 'action', value: 'save_recipe_steps' }, { name: 'nonce', value: cooklookManager.nonce });
 		message.empty();
 		setBusy(true);
-		var saved = false;
-		$.post(cooklookManager.ajax_url, data, null, 'json').done(function (response) {
-			saved = response.success;
-			if (!saved) {
-				message.text(response.data);
-				return;
+		var advance = false;
+		function publicationError(data) {
+			if (data && data.code === 'conflict_flagged') {
+				movedRecipe(recipeId, data.message);
+				advance = true;
+			} else {
+				message.text(errorText(data, 'Не удалось подтвердить публикацию рецепта.'));
 			}
+		}
+		$.post(cooklookManager.ajax_url, data, null, 'json').done(function (response) {
+			if (!response || !response.success) { publicationError(response && response.data); return; }
+			advance = true;
 			var receipt = response.data + ' ID ' + recipeId + ' — ' + recipeTitle;
 			showPublication(receipt);
 			if (!hasServerPublication) {
@@ -135,11 +214,11 @@ jQuery(function ($) {
 			$('#manager-draft-count').text(Math.max(0, Number($('#manager-draft-count').text()) - 1));
 			$('#manager-published-count').text(Number($('#manager-published-count').text()) + 1);
 		}).fail(function (xhr) {
-			failure(xhr, 'Не удалось подтвердить публикацию рецепта.');
-		}).always(function () { setBusy(false); if (saved) load(); });
+			publicationError(xhr.responseJSON && xhr.responseJSON.data);
+		}).always(function () { setBusy(false); if (advance) load(); });
 	});
 	$('#skip-recipe').on('click', function () {
-		if (busy || !loaded) return;
+		if (busy || !loaded || !canLeave()) return;
 		rememberPosition($('#current-recipe-id').val());
 		load();
 	});

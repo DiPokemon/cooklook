@@ -68,7 +68,13 @@ function recipe_manager_page() {
 	<div class="wrap cooklook-recipe-manager">
 		<h1><?php esc_html_e( 'Управление рецептами', 'cooklook' ); ?></h1>
 		<p><?php esc_html_e( 'Черновиков:', 'cooklook' ); ?> <span id="manager-draft-count"><?php echo esc_html( $counts->draft ); ?></span> | <?php esc_html_e( 'Опубликовано:', 'cooklook' ); ?> <span id="manager-published-count"><?php echo esc_html( $counts->publish ); ?></span></p>
+		<p><label for="manager-queue"><?php esc_html_e( 'Очередь проверки', 'cooklook' ); ?></label>
+			<select id="manager-queue">
+				<option value="drafts"><?php esc_html_e( 'Обычные черновики', 'cooklook' ); ?></option>
+				<option value="conflicts"><?php esc_html_e( 'Противоречивые', 'cooklook' ); ?></option>
+			</select></p>
 		<p id="manager-publication" role="status" hidden></p>
+		<p id="manager-review-result" role="status" hidden></p>
 		<div id="manager-message" role="status"></div>
 		<div id="recipe-info">
 			<img id="recipe-image" alt="" width="100" hidden>
@@ -78,7 +84,14 @@ function recipe_manager_page() {
 			<input type="hidden" name="recipe_id" id="current-recipe-id">
 			<div id="recipe_time"></div>
 			<table class="widefat cooklook-manager-steps"><thead><tr><th scope="col">Оригинальные шаги</th><th scope="col">Редактируемые шаги</th></tr></thead><tbody id="steps-table-body"></tbody></table>
-			<p><button type="submit" id="save-steps" class="button button-primary" disabled>Сохранить и опубликовать</button>
+			<div id="manager-flag-fields" hidden>
+				<label for="manager-conflict-reason"><?php esc_html_e( 'Причина противоречия (по желанию)', 'cooklook' ); ?></label>
+				<textarea id="manager-conflict-reason" class="large-text" rows="2"></textarea>
+			</div>
+			<p id="manager-reason-display" hidden></p>
+			<p><span id="manager-publish-action"><button type="submit" id="save-steps" class="button button-primary" disabled>Сохранить и опубликовать</button></span>
+			<span id="manager-flag-action" hidden><button type="button" id="manager-flag" class="button" disabled><?php esc_html_e( 'Отметить как противоречивый', 'cooklook' ); ?></button></span>
+			<span id="manager-resolve-action" hidden><button type="button" id="manager-resolve" class="button" disabled><?php esc_html_e( 'Снять отметку и вернуть на проверку', 'cooklook' ); ?></button></span>
 			<button type="button" id="skip-recipe" class="button" disabled>Пропустить</button>
 			<span id="manager-retry-action" hidden><button type="button" id="retry-recipe" class="button">Повторить загрузку</button></span>
 			<span id="manager-restart-action" hidden><button type="button" id="restart-recipe-pass" class="button">Начать просмотр сначала</button></span></p>
@@ -104,12 +117,38 @@ function cooklook_manager_draft_after_id( $where, $query ) {
 }
 add_filter( 'posts_where', 'cooklook_manager_draft_after_id', 10, 2 );
 
-function cooklook_manager_find_draft( $after_id ) {
+function cooklook_recipe_conflict_reason( $post_id ) {
+	return (string) get_post_meta( $post_id, '_cooklook_recipe_conflict', true );
+}
+
+function cooklook_recipe_conflict_note( $request, $key ) {
+	$reason = cooklook_request_text( $request, $key );
+	return '' === $reason ? __( 'Требует редакторской проверки.', 'cooklook' ) : $reason;
+}
+
+/** Call under the recipe content lock with the current stored reason. */
+function cooklook_write_recipe_conflict( $post_id, $current, $next ) {
+	if ( $current === $next ) {
+		return true;
+	}
+	if ( '' === $next ) {
+		$saved = delete_post_meta( $post_id, '_cooklook_recipe_conflict', wp_slash( $current ) );
+	} else {
+		$saved = update_post_meta( $post_id, '_cooklook_recipe_conflict', wp_slash( $next ) );
+	}
+	return $saved || $next === cooklook_recipe_conflict_reason( $post_id );
+}
+
+function cooklook_manager_find_draft( $after_id, $conflicts = false ) {
+	$conditions = array( array( 'key' => '_cooklook_recipe_conflict', 'compare' => $conflicts ? 'EXISTS' : 'NOT EXISTS' ) );
+	if ( ! $conflicts ) {
+		$conditions[] = array( 'key' => '_thumbnail_id', 'compare' => 'EXISTS' );
+	}
 	$query = new WP_Query( array(
 		'post_type' => 'recipe', 'post_status' => 'draft', 'posts_per_page' => 1,
 		'orderby' => null === $after_id ? 'rand' : 'ID', 'order' => 'ASC', 'no_found_rows' => true,
 		'cooklook_manager_after_id' => $after_id,
-		'meta_query' => array( array( 'key' => '_thumbnail_id', 'compare' => 'EXISTS' ) ),
+		'meta_query' => $conditions,
 	) );
 	return $query->posts[0] ?? null;
 }
@@ -118,21 +157,23 @@ function get_random_draft_recipe() {
 	cooklook_manager_authorize();
 	// Older clients omit the cursor and keep the original random selection.
 	$after_id = isset( $_POST['after_id'] ) ? cooklook_request_id( $_POST, 'after_id' ) : null;
-	$post = cooklook_manager_find_draft( $after_id );
+	$conflicts = 'conflicts' === cooklook_request_text( $_POST, 'queue' );
+	$post = cooklook_manager_find_draft( $after_id, $conflicts );
 	if ( ! $post ) {
-		if ( $after_id && cooklook_manager_find_draft( 0 ) ) {
+		if ( $after_id && cooklook_manager_find_draft( 0, $conflicts ) ) {
 			wp_send_json_success( array(
 				'pass_complete' => true,
 				'message' => __( 'Конец текущего прохода. В списке остались более ранние черновики.', 'cooklook' ),
 			) );
 		}
-		wp_send_json_error( __( 'Нет подходящих черновиков.', 'cooklook' ) );
+		wp_send_json_error( $conflicts ? __( 'Нет противоречивых рецептов.', 'cooklook' ) : __( 'Нет подходящих черновиков.', 'cooklook' ) );
 	}
 	if ( ! current_user_can( 'edit_post', $post->ID ) ) {
 		wp_send_json_error( __( 'Недостаточно прав.', 'cooklook' ), 403 );
 	}
 	wp_send_json_success( array(
 		'ID' => $post->ID, 'title' => get_the_title( $post ),
+		'conflict_reason' => cooklook_recipe_conflict_reason( $post->ID ),
 		'original_steps' => wp_list_pluck( cooklook_recipe_rows( $post->ID, 'original_recipe_step' ), 'original_recipe_step_text' ),
 		'steps' => wp_list_pluck( cooklook_recipe_rows( $post->ID, 'recipe_step' ), 'recipe_step_text' ),
 		'ingredients' => wp_list_pluck( cooklook_recipe_ingredients( $post->ID ), 'text' ),
@@ -144,6 +185,52 @@ function get_random_draft_recipe() {
 	) );
 }
 add_action( 'wp_ajax_get_random_draft_recipe', 'get_random_draft_recipe' );
+
+/** Marking and publishing use the same lock, so a stale review cannot publish a held draft. */
+function cooklook_set_recipe_conflict() {
+	cooklook_manager_authorize();
+	$post_id = cooklook_request_id( $_POST, 'recipe_id' );
+	if ( ! $post_id || 'recipe' !== get_post_type( $post_id ) || ! current_user_can( 'edit_post', $post_id ) ) {
+		wp_send_json_error( __( 'Недостаточно прав для проверки рецепта.', 'cooklook' ), 403 );
+	}
+	$decision = cooklook_request_text( $_POST, 'decision' );
+	if ( ! in_array( $decision, array( 'flag', 'resolve' ), true ) ) {
+		wp_send_json_error( __( 'Выберите действие с отметкой.', 'cooklook' ), 400 );
+	}
+	$reason = cooklook_recipe_conflict_note( $_POST, 'reason' );
+	$expected_reason = cooklook_request_text( $_POST, 'expected_reason', null );
+	$result = cooklook_with_lock( 'recipe-content-' . $post_id, function () use ( $post_id, $decision, $reason, $expected_reason ) {
+		wp_cache_delete( $post_id, 'posts' );
+		wp_cache_delete( $post_id, 'post_meta' );
+		if ( 'recipe' !== get_post_type( $post_id ) || 'draft' !== get_post_status( $post_id ) ) {
+			return new WP_Error( 'conflict', __( 'Рецепт уже изменён. Обновите очередь.', 'cooklook' ) );
+		}
+		$current = cooklook_recipe_conflict_reason( $post_id );
+		if ( 'flag' === $decision ) {
+			if ( '' !== $current && $current !== $reason ) {
+				return new WP_Error( 'conflict', __( 'Другой проверяющий уже отметил этот рецепт. Обновите очередь.', 'cooklook' ) );
+			}
+			if ( ! cooklook_write_recipe_conflict( $post_id, $current, $reason ) ) {
+				return new WP_Error( 'write_failed', __( 'Не удалось сохранить отметку.', 'cooklook' ) );
+			}
+			return __( 'Рецепт отмечен как противоречивый.', 'cooklook' );
+		}
+		if ( '' !== $current ) {
+			if ( null !== $expected_reason && $current !== $expected_reason ) {
+				return new WP_Error( 'conflict', __( 'Причина отметки изменилась. Обновите очередь.', 'cooklook' ) );
+			}
+			if ( ! cooklook_write_recipe_conflict( $post_id, $current, '' ) ) {
+				return new WP_Error( 'write_failed', __( 'Не удалось снять отметку.', 'cooklook' ) );
+			}
+		}
+		return __( 'Отметка снята. Рецепт остаётся черновиком.', 'cooklook' );
+	} );
+	if ( is_wp_error( $result ) ) {
+		wp_send_json_error( $result->get_error_message(), 'write_failed' === $result->get_error_code() ? 500 : 409 );
+	}
+	wp_send_json_success( $result );
+}
+add_action( 'wp_ajax_set_recipe_conflict', 'cooklook_set_recipe_conflict' );
 
 /** Preserve each step's image and Carbon Fields row type when replacing text. */
 function cooklook_updated_recipe_steps( $existing, $texts ) {
@@ -189,6 +276,9 @@ function save_recipe_steps() {
         if ( 'draft' !== get_post_status( $post_id ) ) {
             return new WP_Error( 'conflict', __( 'Рецепт уже изменён. Загрузите другой черновик.', 'cooklook' ) );
         }
+        if ( '' !== cooklook_recipe_conflict_reason( $post_id ) ) {
+            return new WP_Error( 'conflict_flagged', __( 'Рецепт отмечен как противоречивый. После проверки снимите отметку в отдельной очереди.', 'cooklook' ) );
+        }
         $steps = cooklook_updated_recipe_steps( cooklook_recipe_rows( $post_id, 'recipe_step' ), $texts );
         if ( is_wp_error( $steps ) ) { return $steps; }
 
@@ -216,6 +306,9 @@ function save_recipe_steps() {
         return __( 'Рецепт опубликован.', 'cooklook' );
     } );
     if ( is_wp_error( $result ) ) {
+        if ( 'conflict_flagged' === $result->get_error_code() ) {
+            wp_send_json_error( array( 'code' => 'conflict_flagged', 'message' => $result->get_error_message() ), 409 );
+        }
         $status = in_array( $result->get_error_code(), array( 'busy', 'conflict' ), true ) ? 409 : ( 'invalid_steps' === $result->get_error_code() ? 400 : 500 );
         wp_send_json_error( $result->get_error_message(), $status );
     }

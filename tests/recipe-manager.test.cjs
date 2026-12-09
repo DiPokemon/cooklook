@@ -51,15 +51,15 @@ function element(tag) {
 			handlers[name] = callback;
 			return this;
 		},
-		trigger(name) {
+		trigger(name, target = {}) {
 			assert.notEqual(properties.disabled, true, 'An enabled control is required for this action');
 			assert.notEqual(properties.hidden, true, 'A visible control is required for this action');
-			handlers[name].call({ reportValidity: () => true }, { preventDefault() {} });
+			handlers[name].call({ reportValidity: () => true }, { preventDefault() {}, target });
 		}
 	};
 }
 
-function openManager(storage = new Map(), { drafts = 10, published = 21, lastPublication } = {}) {
+function openManager(storage = new Map(), { drafts = 10, published = 21, lastPublication, confirm } = {}) {
 	const nodes = new Map();
 	const requests = [];
 	const sessionStorage = {
@@ -91,10 +91,6 @@ function openManager(storage = new Map(), { drafts = 10, published = 21, lastPub
 	}
 
 	const form = jQuery('#editable-steps-form');
-	form.find = selector => {
-		assert.equal(selector, 'button');
-		return jQuery('#save-steps, #skip-recipe, #retry-recipe, #restart-recipe-pass');
-	};
 	form.serializeArray = () => [{ name: 'recipe_id', value: jQuery('#current-recipe-id').val() }];
 
 	jQuery.post = (url, payload, _callback, dataType) => {
@@ -121,17 +117,18 @@ function openManager(storage = new Map(), { drafts = 10, published = 21, lastPub
 	jQuery('#manager-published-count').text(published);
 	jQuery('#manager-publication, #manager-retry-action, #manager-restart-action').prop('hidden', true);
 	runInNewContext(script, {
-		window: { location, sessionStorage },
+		window: { location, sessionStorage, confirm },
 		URLSearchParams,
 		jQuery,
 		cooklookManager: { ajax_url: ajaxUrl, nonce: 'test-nonce', user_id: 7, last_publication: lastPublication }
 	});
 
 	return {
-		chooseDraft(afterId) {
+		chooseDraft(afterId, queue = 'drafts') {
 			const request = requests.shift();
 			assert.equal(request?.data.action, 'get_random_draft_recipe');
 			assert.equal(Number(request.data.after_id), afterId);
+			assert.equal(request.data.queue, queue);
 			return request;
 		},
 		saveDraft(recipeId) {
@@ -142,6 +139,15 @@ function openManager(storage = new Map(), { drafts = 10, published = 21, lastPub
 			return request;
 		},
 		click(selector) { jQuery(selector).trigger('click'); },
+		chooseQueue(queue) { jQuery('#manager-queue').val(queue).trigger('change'); },
+		conflictDecision(decision, id) {
+			jQuery(decision === 'flag' ? '#manager-flag' : '#manager-resolve').trigger('click');
+			const request = requests.shift();
+			assert.equal(request?.data.action, 'set_recipe_conflict');
+			assert.equal(request.data.decision, decision);
+			assert.equal(Number(request.data.recipe_id), id);
+			return request;
+		},
 		node: jQuery,
 		checkIdle() { assert.equal(requests.length, 0); }
 	};
@@ -272,9 +278,76 @@ function checkTerminalStates() {
 	forbidden.checkIdle();
 }
 
+function checkConflictQueue() {
+	const storage = new Map();
+	const page = openManager(storage);
+	page.chooseDraft(0).succeed(draft(7, 'Салат'));
+	page.chooseQueue('conflicts');
+	const conflict = draft(30, 'Суп');
+	conflict.data.conflict_reason = 'В шагах указан другой вид крупы.';
+	page.chooseDraft(0, 'conflicts').succeed(conflict);
+	assert.match(page.node('#manager-reason-display').text(), /другой вид крупы/);
+	assert.equal(page.node('#manager-publish-action').prop('hidden'), true);
+	page.node('#editable-steps-form').trigger('submit');
+	page.checkIdle();
+	page.click('#skip-recipe');
+	page.chooseDraft(30, 'conflicts').succeed({ success: true, data: { pass_complete: true, message: 'Конец просмотра.' } });
+	const resumed = openManager(storage);
+	resumed.chooseDraft(30, 'conflicts').succeed({ success: false, data: 'Нет записей.' });
+	resumed.chooseQueue('drafts');
+	resumed.chooseDraft(0).succeed(draft(7, 'Салат'));
+	resumed.node('#manager-conflict-reason').val('Масло есть только в шагах.').trigger('input');
+	assert.equal(resumed.node('#save-steps').prop('disabled'), true);
+	resumed.node('#editable-steps-form').trigger('submit');
+	resumed.checkIdle();
+	const marking = resumed.conflictDecision('flag', 7);
+	assert.equal(marking.data.reason, 'Масло есть только в шагах.');
+	assert.equal(resumed.node('#manager-queue').prop('disabled'), true);
+	assert.equal(resumed.node('#manager-flag').prop('disabled'), true);
+	marking.succeed({ success: true, data: 'Рецепт отложен.' });
+	const next = resumed.chooseDraft(7);
+	next.succeed(draft(31, 'Каша'));
+	assert.match(resumed.node('#manager-review-result').text(), /Салат/);
+	assert.equal(resumed.node('#manager-published-count').text(), '21');
+	resumed.chooseQueue('conflicts');
+	const flagged = draft(7, 'Салат');
+	flagged.data.conflict_reason = 'Масло есть только в шагах.';
+	resumed.chooseDraft(0, 'conflicts').succeed(flagged);
+	const resolving = resumed.conflictDecision('resolve', 7);
+	assert.equal(resolving.data.expected_reason, flagged.data.conflict_reason);
+	resolving.succeed({ success: true, data: 'Черновик возвращён на проверку.' });
+	resumed.chooseDraft(7, 'conflicts').succeed({ success: false, data: 'Нет записей.' });
+	assert.equal(resumed.node('#manager-published-count').text(), '21');
+	resumed.chooseQueue('drafts');
+	resumed.chooseDraft(0).succeed(draft(7, 'Салат'));
+	assert.equal(resumed.node('#save-steps').prop('disabled'), false);
+}
+
+function checkConflictErrors() {
+	const page = openManager(new Map(), { confirm: () => false });
+	page.chooseDraft(0).succeed(draft(8, 'Салат'));
+	page.node('#editable-steps-form').trigger('input', { name: 'steps_texts[]' });
+	page.click('#manager-flag');
+	page.chooseQueue('conflicts');
+	assert.equal(page.node('#manager-queue').val(), 'drafts');
+	page.checkIdle();
+
+	const retry = openManager();
+	retry.chooseDraft(0).succeed(draft(8, 'Салат'));
+	retry.conflictDecision('flag', 8).fail();
+	assert.equal(retry.node('#manager-flag').prop('disabled'), false);
+	assert.match(retry.node('#recipe-title').text(), /Салат/);
+	retry.saveDraft(8).fail({ status: 409, responseJSON: { data: { code: 'conflict_flagged', message: 'Есть противоречие.' } } });
+	assert.match(retry.node('#manager-review-result').text(), /Есть противоречие/);
+	assert.equal(retry.node('#manager-published-count').text(), '21');
+	retry.chooseDraft(8);
+}
+
 checkOriginalRecipeLink();
 checkSkipAndResume();
 checkPublicationAndResume();
 checkServerPublicationReceipt();
 checkTerminalStates();
-console.log('PASS: recipe queue resumes after failed loads, resets on request, and preserves confirmed publications.');
+checkConflictQueue();
+checkConflictErrors();
+console.log('PASS: review queues preserve separate positions, conflict decisions, and confirmed publications.');

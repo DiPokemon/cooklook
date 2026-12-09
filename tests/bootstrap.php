@@ -17,7 +17,8 @@ class Test_Response extends Exception {
 function wp_send_json_error( $data, $status = 200 ) { throw new Test_Response( false, $data, $status ); }
 function wp_send_json_success( $data, $status = 200 ) { throw new Test_Response( true, $data, $status ); }
 function is_wp_error( $value ) { return $value instanceof WP_Error; }
-function add_action() {}
+function add_action( $tag, $callback, $priority = 10 ) { add_filter( $tag, $callback, $priority ); }
+function remove_action( $tag, $callback, $priority = 10 ) { remove_filter( $tag, $callback, $priority ); }
 $GLOBALS['test_filters'] = array();
 function add_filter( $tag, $callback, $priority = 10 ) { $GLOBALS['test_filters'][ $tag ][ $priority ] = $callback; }
 function remove_filter( $tag, $callback, $priority = 10 ) { unset( $GLOBALS['test_filters'][ $tag ][ $priority ] ); }
@@ -48,7 +49,12 @@ function post_password_required( $post = 0 ) { $post = is_object( $post ) ? $pos
 function get_post_meta( $id, $key, $single = true ) { return isset( $GLOBALS['test_meta'][ $id ][ $key ] ) ? $GLOBALS['test_meta'][ $id ][ $key ] : ''; }
 function update_post_meta( $id, $key, $value ) {
 	if ( isset( $GLOBALS['test_fail_meta'] ) && $GLOBALS['test_fail_meta'] === $key ) { unset( $GLOBALS['test_fail_meta'] ); return false; }
-	$GLOBALS['test_meta'][ $id ][ $key ] = $value; return true;
+	$GLOBALS['test_meta'][ $id ][ $key ] = is_string( $value ) ? wp_unslash( $value ) : $value; return true;
+}
+function delete_post_meta( $id, $key, $value = '' ) {
+	if ( isset( $GLOBALS['test_fail_meta'] ) && $GLOBALS['test_fail_meta'] === $key ) { unset( $GLOBALS['test_fail_meta'] ); return false; }
+	if ( ! isset( $GLOBALS['test_meta'][ $id ][ $key ] ) || ( '' !== $value && wp_unslash( $value ) !== $GLOBALS['test_meta'][ $id ][ $key ] ) ) { return false; }
+	unset( $GLOBALS['test_meta'][ $id ][ $key ] ); return true;
 }
 function carbon_get_post_meta( $id, $key ) { return get_post_meta( $id, '_' . $key ); }
 function carbon_set_post_meta( $id, $key, $value ) { update_post_meta( $id, '_' . $key, $value ); }
