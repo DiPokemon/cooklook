@@ -13,10 +13,13 @@ function editorial_check( $condition, $message ) {
 function editorial_source( $id ) {
 	$post = get_post( $id );
 	editorial_check( $post && 'recipe' === $post->post_type && 'publish' === $post->post_status && '' === $post->post_password, 'Public recipe required: ' . $id );
+	$facts = cooklook_recipe_facts( $id );
+	// Version 1 snapshots recorded the sum of available stages, even for partial durations.
+	$facts['total'] = $facts['cook'] + $facts['prep'];
 	return array(
 		'url' => get_permalink( $id ), 'title' => $post->post_title, 'content' => $post->post_content,
 		'time' => cooklook_recipe_value( $id, 'recipe_time' ), 'prep' => cooklook_recipe_value( $id, 'recipe_prep' ),
-		'facts' => cooklook_recipe_facts( $id ),
+		'facts' => $facts,
 	);
 }
 

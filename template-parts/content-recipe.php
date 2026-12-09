@@ -7,10 +7,6 @@
     $facts = cooklook_recipe_facts( $post_id );
     $editorial = cooklook_recipe_editorial( $post_id );
     $comments_count = get_comments_number();
-    $recipe_protein = cooklook_recipe_value($post_id, 'recipe_protein');
-    $recipe_carbs = cooklook_recipe_value($post_id, 'recipe_carbs');
-    $recipe_fat = cooklook_recipe_value($post_id, 'recipe_fat');
-    $recipe_calories = cooklook_recipe_value($post_id, 'recipe_calories');
 
     $description = cooklook_recipe_intro( $post_id );
 
@@ -90,53 +86,23 @@
         </div>
     </section>
 
-    <section>
-        <?php if ( '' !== trim( get_the_content() ) ) : ?>
-            <div class="container recipe_content entry-content">
-                <?php the_content(); ?>
-                <?php wp_link_pages(); ?>
-            </div>
-        <?php endif; ?>
-        <div class="container recipe_energy flex">
-            <div class="energy_values">
-                <h2 class="energy_values-title"><?= __('Энергетическая ценность на 100 г.','cooklook') ?></h2>
-                <div class="energy_values-table">
-                    <?php if ($recipe_protein) : ?>
-                        <div class="energy_value recipe_protein">
-                            <h3 class="energy_value-name"><?= __('Белки','cooklook')  ?></h3>
-                            <span class="energy_value-value"><?= esc_html($recipe_protein) ?></span>
-                            <span class="energy_value-mesure"><?= __('Грамм','cooklook') ?></span>
-                        </div>
-                    <?php endif ?>
-
-                    <?php if ($recipe_fat) : ?>
-                        <div class="energy_value recipe_fat">
-                            <h3 class="energy_value-name"><?= __('Жиры','cooklook')  ?></h3>
-                            <span class="energy_value-value"><?= esc_html($recipe_fat) ?></span>
-                            <span class="energy_value-mesure"><?= __('Грамм','cooklook') ?></span>
-                        </div>
-                    <?php endif ?>
-
-                    <?php if ($recipe_carbs) : ?>
-                        <div class="energy_value recipe_carbs">
-                            <h3 class="energy_value-name"><?= __('Углеводы','cooklook')  ?></h3>
-                            <span class="energy_value-value"><?= esc_html($recipe_carbs) ?></span>
-                            <span class="energy_value-mesure"><?= __('Грамм','cooklook') ?></span>
-                        </div>
-                    <?php endif ?>
-
-                    <?php if ($recipe_calories) : ?>
-                        <div class="energy_value recipe_calories">
-                            <h3 class="energy_value-name"><?= __('Калорийность','cooklook')  ?></h3>
-                            <span class="energy_value-value"><?= esc_html($recipe_calories) ?></span>
-                            <span class="energy_value-mesure"><?= __('Ккал','cooklook') ?></span>
-                        </div>
-                    <?php endif ?>
+    <?php
+    $has_content = '' !== trim( get_the_content() );
+    $recipe_page_ad = cooklook_ad( 'recipe_page', 'qwert_block' );
+    ?>
+    <?php if ( $has_content || $recipe_page_ad ) : ?>
+        <section>
+            <?php if ( $has_content ) : ?>
+                <div class="container recipe_content entry-content">
+                    <?php the_content(); ?>
+                    <?php wp_link_pages(); ?>
                 </div>
-            </div>
-            <?php echo cooklook_ad( 'recipe_page', 'qwert_block' ); ?>
-        </div>
-    </section>
+            <?php endif; ?>
+            <?php if ( $recipe_page_ad ) : ?>
+                <div class="container"><?php echo $recipe_page_ad; // Escaped by cooklook_ad(). ?></div>
+            <?php endif; ?>
+        </section>
+    <?php endif; ?>
 
     <?php get_template_part( 'template-parts/recipe-instructions', null, array( 'facts' => $facts ) ); ?>
     <?php if ( $editorial['notes'] ) : ?>

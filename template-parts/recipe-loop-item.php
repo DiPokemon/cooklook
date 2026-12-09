@@ -9,7 +9,15 @@ $portions = cooklook_recipe_value( $post_id, 'recipe_portions' );
 $comments = get_comments_number( $post_id );
 $description = cooklook_recipe_description( $post_id, 15 );
 $favorite_class = is_recipe_favorite( $post_id, get_current_user_id() ) ? 'added' : '';
-$total_time_convert = convert_time_to_string( (int) cooklook_recipe_value( $post_id, 'recipe_time' ) + (int) cooklook_recipe_value( $post_id, 'recipe_prep' ) );
+$times = cooklook_recipe_times( $post_id );
+$card_time = '';
+if ( $times['total'] ) {
+    $card_time = convert_time_to_string( $times['total'] );
+} elseif ( $times['cook'] ) {
+    $card_time = sprintf( __( 'Готовка %s', 'cooklook' ), convert_time_to_string( $times['cook'] ) );
+} elseif ( $times['prep'] ) {
+    $card_time = sprintf( __( 'Подготовка %s', 'cooklook' ), convert_time_to_string( $times['prep'] ) );
+}
 ?>
 
 <div class="recipe_loop-item">
@@ -73,15 +81,17 @@ $total_time_convert = convert_time_to_string( (int) cooklook_recipe_value( $post
                         <span class="bottom_meta-value"><?= $comments ?></span>
                     </div>
 
+                    <?php if ( '' !== $card_time ) : ?>
                     <div class="cook_time bottom_meta-item">
                         <svg class="bottom_meta-icon" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none">
-                            <title><?= __('Время приготовления', 'cooklook') ?></title>
+                            <title><?php esc_html_e( 'Длительность', 'cooklook' ); ?></title>
                             <path d="M6 20C5.16667 20 4.45834 19.7083 3.875 19.125C3.29167 18.5417 3 17.8333 3 17V9C3 8.71667 3.096 8.479 3.288 8.287C3.48 8.095 3.71734 7.99934 4 8H20C20.2833 8 20.521 8.096 20.713 8.288C20.905 8.48 21.0007 8.71734 21 9V17C21 17.8333 20.7083 18.5417 20.125 19.125C19.5417 19.7083 18.8333 20 18 20H6ZM9 5V4C9 3.71667 9.096 3.479 9.288 3.287C9.48 3.095 9.71734 2.99934 10 3H14C14.2833 3 14.521 3.096 14.713 3.288C14.905 3.48 15.0007 3.71734 15 4V5H20C20.2833 5 20.521 5.096 20.713 5.288C20.905 5.48 21.0007 5.71734 21 6C21 6.28334 20.904 6.521 20.712 6.713C20.52 6.905 20.2827 7.00067 20 7H4C3.71667 7 3.479 6.904 3.287 6.712C3.095 6.52 2.99934 6.28267 3 6C3 5.71667 3.096 5.479 3.288 5.287C3.48 5.095 3.71734 4.99934 4 5H9Z" />
                         </svg>
                         <span class="bottom_meta-value">
-                            <?= $total_time_convert; ?>
+                            <?= esc_html( $card_time ); ?>
                         </span>
                     </div>
+                    <?php endif; ?>
                 </div>
             </div>
         </div>

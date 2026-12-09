@@ -149,7 +149,9 @@
 .cooklook-ad-yandex { min-height: 90px; }
 .main_bigadv_block > .cooklook-ad { flex: 1 1 0; }
 .main_bigadv_block > .cooklook-ad > .adv_block { width: 100%; margin-bottom: 0; }
-.recipe_energy > .cooklook-ad { align-items: center; }
+@media (min-width: 1025px) {
+	.cooklook-ad[data-ad-slot="recipe_page"] { max-width: 552px; margin-inline: auto; }
+}
 
 .recipe_step-image {
 	display: block;

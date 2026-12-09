@@ -47,12 +47,16 @@ function cooklook_recipe_ingredients( $post_id ) {
 	return $ingredients;
 }
 
-/** One source for visible facts, ingredients, instructions and Recipe JSON-LD. */
-function cooklook_recipe_facts( $post_id ) {
+/** Only combine the durations when both preparation and cooking time are known. */
+function cooklook_recipe_times( $post_id ) {
 	$cook = cooklook_recipe_positive_integer( cooklook_recipe_value( $post_id, 'recipe_time' ) );
 	$prep = cooklook_recipe_positive_integer( cooklook_recipe_value( $post_id, 'recipe_prep' ) );
-	$facts = array(
-		'cook' => $cook, 'prep' => $prep, 'total' => $cook + $prep,
+	return array( 'cook' => $cook, 'prep' => $prep, 'total' => $cook && $prep ? $cook + $prep : 0 );
+}
+
+/** One source for visible facts, ingredients, instructions and Recipe JSON-LD. */
+function cooklook_recipe_facts( $post_id ) {
+	$facts = cooklook_recipe_times( $post_id ) + array(
 		'portions' => cooklook_recipe_positive_integer( cooklook_recipe_value( $post_id, 'recipe_portions' ) ),
 		'serving_mass' => cooklook_recipe_positive_integer( cooklook_recipe_value( $post_id, 'recipe_serving_mass' ) ),
 		'cuisine' => cooklook_recipe_plain_text( cooklook_recipe_value( $post_id, 'recipe_region' ) ),

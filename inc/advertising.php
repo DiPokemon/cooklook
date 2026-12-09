@@ -36,7 +36,7 @@ function cooklook_ad_slots() {
 			'banner' => 'recipe_archive_1', 'url' => 'https://kursy-tut.ru/1637554?erid=2bL9aMPo2e4BA5qnNGCKd2CXpF',
 		),
 		'recipe_page' => array(
-			'group' => 'recipe', 'title' => __( 'Рядом с пищевой ценностью', 'cooklook' ),
+			'group' => 'recipe', 'title' => __( 'Перед инструкцией рецепта', 'cooklook' ),
 			'description' => __( 'В верхней части рецепта, перед инструкцией. Горизонтальный баннер, 1084 × 472 px.', 'cooklook' ),
 			'banner' => 'recipe_page', 'url' => 'https://kursy-tut.ru/1637470?erid=2bL9aMPo2e4BA5qnNGCKd2CCV5',
 			'sizes' => '(max-width: 1024px) calc(100vw - 40px), 552px',

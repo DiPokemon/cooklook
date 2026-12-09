@@ -46,6 +46,33 @@ function remove_query_arg( $keys, $url ) { $parts = parse_url( $url ); parse_str
 function wp_validate_redirect( $url, $fallback ) { return 'example.test' === parse_url( $url, PHP_URL_HOST ) ? $url : $fallback; }
 function paginate_links( $args ) { $GLOBALS['test_paginate_args'] = $args; return 'pages'; }
 function is_admin() { return false; }
+function get_the_ID() { return 42; }
+function the_ID() { echo get_the_ID(); }
+function post_class() { echo 'class="recipe"'; }
+function get_the_content() { return get_post( get_the_ID() )->post_content; }
+function get_comments_number() { return 0; }
+function comments_open() { return false; }
+function esc_html_e( $text ) { echo esc_html( $text ); }
+function wp_get_upload_dir() { return array( 'basedir' => __DIR__ ); }
+function get_attached_file() { return false; }
+function wpautop( $text ) { return '<p>' . $text . '</p>'; }
+function wp_kses_post( $text ) { return strip_tags( $text, '<p>' ); }
+function cooklook_ad( $slot ) { return '<aside data-ad-slot="' . esc_attr( $slot ) . '"></aside>'; }
+require_once dirname( __DIR__ ) . '/inc/media.php';
+require_once dirname( __DIR__ ) . '/functions-parts/favorite_recipes.php';
+
+function recipe_template_xpath( $part, $args = array() ) {
+	ob_start();
+	try {
+		require dirname( __DIR__ ) . '/template-parts/' . $part . '.php';
+		$html = ob_get_contents();
+	} finally {
+		ob_end_clean();
+	}
+	$dom = new DOMDocument();
+	@$dom->loadHTML( '<?xml encoding="utf-8" ?>' . $html );
+	return new DOMXPath( $dom );
+}
 $GLOBALS['wpdb'] = new class extends Test_DB {
 	function get_var( $sql ) { if ( strpos( $sql, 'SELECT 1 FROM' ) === 0 ) return strpos( $sql, "pm.meta_value = 'Русская'" ) !== false ? '1' : null; return parent::get_var( $sql ); }
 };
@@ -118,10 +145,45 @@ test_case( 'Only existing, correctly proportioned crops enter Recipe.image', fun
 	$GLOBALS['test_image_metadata'][100]['sizes']['cooklook-recipe-wide']['height'] = 1200;
 	expect( count( cooklook_recipe_images( 42 ) ) === 3, 'Incorrect crop aspect ratio accepted' );
 } );
+test_case( 'Recipe duration agrees in the card, visible facts and structured data', function () {
+	$labels = array( 'prepTime' => 'Подготовка', 'cookTime' => 'Приготовление', 'totalTime' => 'Общее время' );
+	$cases = array(
+		array( '', '', array(), '' ),
+		array( '0', 0, array(), '' ),
+		array( '12min', '-3', array(), '' ),
+		array( '25', '', array( 'cookTime' => 'PT25M' ), 'Готовка 25 мин.' ),
+		array( '', '15', array( 'prepTime' => 'PT15M' ), 'Подготовка 15 мин.' ),
+		array( '55', '15', array( 'cookTime' => 'PT55M', 'prepTime' => 'PT15M', 'totalTime' => 'PT1H10M' ), '1 ч. 10 мин.' ),
+	);
+	foreach ( $cases as list( $cook, $prep, $expected, $card_time ) ) {
+		$GLOBALS['test_meta'][42]['_recipe_time'] = $cook;
+		$GLOBALS['test_meta'][42]['_recipe_prep'] = $prep;
+		$card = recipe_template_xpath( 'recipe-loop-item' );
+		$clocks = $card->query( '//*[contains(concat(" ", normalize-space(@class), " "), " cook_time ")]' );
+		expect( $clocks->length === ( '' === $card_time ? 0 : 1 ), 'Card displayed an empty clock or lost a known time' );
+		if ( $card_time !== '' ) {
+			expect( strpos( $clocks->item( 0 )->textContent, $card_time ) !== false, 'Incorrect duration on card' );
+		}
+		$facts = recipe_template_xpath( 'recipe-facts', array( 'facts' => cooklook_recipe_facts( 42 ), 'editorial' => cooklook_recipe_editorial( 42 ), 'post_id' => 42 ) );
+		$schema = cooklook_recipe_schema( 42 );
+		foreach ( $labels as $key => $label ) {
+			$times = $facts->query( '//dt[.="' . $label . '"]/following-sibling::dd/time' );
+			if ( isset( $expected[ $key ] ) ) {
+				expect( $times->length === 1 && $times->item( 0 )->getAttribute( 'datetime' ) === $expected[ $key ], 'Missing visible duration: ' . $key );
+				expect( ( $schema[ $key ] ?? '' ) === $expected[ $key ], 'Missing schema duration: ' . $key );
+			} else {
+				expect( $times->length === 0 && ! array_key_exists( $key, $schema ), 'Unknown duration rendered: ' . $key );
+			}
+		}
+	}
+} );
 test_case( 'Unverified nutrition is omitted without overwriting imported data', function () {
-	$GLOBALS['test_meta'][42]['_recipe_calories'] = '951';
+	$GLOBALS['test_meta'][42] += array( '_recipe_calories' => '951', '_recipe_protein' => '18', '_recipe_fat' => '38', '_recipe_carbs' => '79' );
 	$GLOBALS['test_meta'][42]['_recipe_portions'] = '4';
 	$before = $GLOBALS['test_meta'];
+	$recipe = recipe_template_xpath( 'content-recipe' );
+	expect( $recipe->query( '//h2[contains(., "Энергетическая ценность")]|//*[@class="energy_values"]|//*[contains(@class, "energy_value-value")]' )->length === 0, 'Legacy nutrition displayed on recipe page' );
+	expect( $recipe->query( '//article//*[@data-ad-slot="recipe_page"]' )->length === 1, 'Hiding nutrition removed the recipe advertisement' );
 	expect( ! isset( cooklook_recipe_schema( 42 )['nutrition'] ), 'Legacy nutrition per 100 g published as per serving' );
 	expect( isset( cooklook_recipe_review_issues( 42 )['nutrition_unverified'] ), 'Nutrition review task missing' );
 	expect( $GLOBALS['test_meta'] === $before && get_post_status( 42 ) === 'publish', 'Report altered recipe data or status' );

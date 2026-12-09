@@ -85,7 +85,7 @@ function get_posts( $args ) {
 }
 function get_the_terms( $id, $taxonomy ) { return isset( $GLOBALS['test_terms'][ $id ][ $taxonomy ] ) ? $GLOBALS['test_terms'][ $id ][ $taxonomy ] : false; }
 function wp_list_pluck( $list, $key ) { return array_map( function ( $row ) use ( $key ) { return is_object( $row ) ? $row->$key : $row[ $key ]; }, $list ); }
-function get_the_title( $id ) { return ( is_object( $id ) ? $id : get_post( $id ) )->post_title; }
+function get_the_title( $id = 42 ) { return ( is_object( $id ) ? $id : get_post( $id ) )->post_title; }
 function get_edit_post_link( $id, $context = 'display' ) { return 'https://example.test/subsite/wp-admin/post.php?post=' . $id; }
 function get_permalink( $id = null ) { return 'https://example.test/subsite/recipe/' . ( $id ?: 42 ) . '/'; }
 function get_the_author_meta() { return 'Author'; }

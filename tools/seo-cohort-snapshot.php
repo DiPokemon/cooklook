@@ -29,6 +29,8 @@ do {
 	$query = new WP_Query( array( 'post_type' => 'recipe', 'post_status' => 'publish', 'has_password' => false, 'posts_per_page' => 100, 'paged' => $page++, 'orderby' => 'ID', 'order' => 'ASC', 'no_found_rows' => true ) );
 	foreach ( $query->posts as $post ) {
 		$facts = cooklook_recipe_facts( $post->ID );
+		// Preserve the historical snapshot format used by the source hash and time_present.
+		$facts['total'] = $facts['cook'] + $facts['prep'];
 		$categories = array(); $tags = array();
 		foreach ( cooklook_recipe_terms( $post->ID, 'recipe_category' ) as $term ) {
 			$categories[] = array( 'id' => $term->term_id, 'parent' => $term->parent, 'name' => $term->name, 'slug' => $term->slug );

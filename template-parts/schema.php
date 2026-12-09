@@ -61,16 +61,10 @@ function cooklook_recipe_schema( $post_id ) {
 	if ( $ingredients ) {
 		$schema['recipeIngredient'] = $ingredients;
 	}
-	$cook = $facts['cook'];
-	$prep = $facts['prep'];
-	if ( $cook ) {
-		$schema['cookTime'] = schema_time( $cook );
-	}
-	if ( $prep ) {
-		$schema['prepTime'] = schema_time( $prep );
-	}
-	if ( $cook + $prep ) {
-		$schema['totalTime'] = schema_time( $cook + $prep );
+	foreach ( array( 'cook' => 'cookTime', 'prep' => 'prepTime', 'total' => 'totalTime' ) as $fact => $property ) {
+		if ( $facts[ $fact ] ) {
+			$schema[ $property ] = schema_time( $facts[ $fact ] );
+		}
 	}
 	$portions = $facts['portions'];
 	if ( $portions ) {

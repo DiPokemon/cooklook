@@ -89,6 +89,7 @@ function calculate_rating($likes, $dislikes) {
 // Функция для конвертации времени из минут формат shema.org
 function schema_time($cook_time) {
     $cook_time = max(0, (int) $cook_time);
+    if ( 0 === $cook_time ) { return ''; }
     // Вычисление количества часов и минут
     $hours = intdiv($cook_time, 60);
     $minutes = $cook_time % 60;
@@ -102,11 +103,6 @@ function schema_time($cook_time) {
         $formatted_time .= "{$minutes}M";
     }
 
-    // В случае если ни часов, ни минут нет
-    if ($hours == 0 && $minutes == 0) {
-        $formatted_time .= "0M";
-    }
-
     return $formatted_time;
 }
 
@@ -114,7 +110,7 @@ function schema_time($cook_time) {
 function convert_time_to_string($cook_time) {
     $cook_time = max(0, (int) $cook_time);
     // Вычисление количества часов и минут
-    $hours = floor($cook_time / 60);
+    $hours = intdiv($cook_time, 60);
     $minutes = $cook_time % 60;
 
     // Формирование строки с тернарными операторами
@@ -122,8 +118,7 @@ function convert_time_to_string($cook_time) {
                    ($hours > 0 && $minutes > 0 ? ' ' : '') .
                    ($minutes > 0 ? $minutes . ' мин.' : '');
 
-    // Если ни часов, ни минут нет
-    return $time_string ?: '0 минут';
+    return $time_string;
 }
 
 
